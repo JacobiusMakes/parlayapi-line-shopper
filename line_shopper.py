@@ -22,12 +22,13 @@ MIT license.
 
 import argparse
 import json
+import math
 import os
 import sys
 import urllib.error
 import urllib.parse
 import urllib.request
-from collections import Counter, OrderedDict
+from collections import OrderedDict
 
 BASE_URL = "https://parlay-api.com"
 
@@ -40,8 +41,15 @@ SPORT_ALIASES = {
     "cfb": "americanfootball_ncaaf",
     "mlb": "baseball_mlb",
     "nhl": "icehockey_nhl",
-    "epl": "soccer_england_premier_league",
-    "premier-league": "soccer_england_premier_league",
+    "epl": "soccer_epl",
+    "premier-league": "soccer_epl",
+    "laliga": "soccer_spain_la_liga",
+    "bundesliga": "soccer_germany_bundesliga",
+    "seriea": "soccer_italy_serie_a",
+    "ligue1": "soccer_france_ligue_one",
+    "mls": "soccer_usa_mls",
+    "ucl": "soccer_uefa_champs_league",
+    "europa": "soccer_uefa_europa_league",
     "tennis": "tennis",
     "mma": "mma_mixed_martial_arts",
     "ufc": "mma_mixed_martial_arts",
@@ -53,7 +61,7 @@ TEAM_SEARCH_SPORTS = [
     "americanfootball_nfl",
     "baseball_mlb",
     "icehockey_nhl",
-    "soccer_england_premier_league",
+    "soccer_epl",
     "tennis",
 ]
 
@@ -74,6 +82,8 @@ RESET = "\033[0m"
 
 def american_to_decimal(price):
     p = float(price)
+    if not math.isfinite(p):
+        raise ValueError("price must be finite")
     if p >= 100:
         return 1.0 + p / 100.0
     if p <= -100:
@@ -150,15 +160,54 @@ def fetch_odds(sport_key, markets, regions, live, api_key):
 
 # ---------------------------------------------------------------- shopping
 
-def outcome_key(outcome):
-    return (outcome.get("name", "?"), outcome.get("point"))
-
-
 def outcome_header(key):
     name, point = key
     if point is None:
         return name
     return "%s %+g" % (name, point) if name not in ("Over", "Under") else "%s %g" % (name, point)
+
+
+def market_prices(market):
+    """An incomplete or ambiguous set of prices cannot determine a market hold."""
+    prices = {}
+    for outcome in market.get("outcomes", []):
+        try:
+            name = outcome["name"]
+            point = outcome.get("point")
+            if not isinstance(name, str) or not name.strip():
+                return {}
+            if point is not None and (type(point) not in (int, float) or not math.isfinite(point)):
+                return {}
+            key = (name, point)
+            if key in prices:
+                return {}
+            price = float(outcome["price"])
+            american_to_decimal(price)
+        except (KeyError, TypeError, ValueError, OverflowError):
+            return {}
+        prices[key] = price
+    return prices
+
+
+def comparable_outcomes(game, market, prices):
+    """Require both sides of a supported two-sided line, or a complete named team pair."""
+    if len(prices) < 2:
+        return False
+    names = {name for name, point in prices}
+    teams = {game.get("home_team"), game.get("away_team")}
+    if market == "h2h":
+        return (all(teams) and len(teams) == 2 and teams <= names and
+                names - teams <= {"Draw", "Tie"} and len(prices) <= 3 and
+                all(point is None for name, point in prices))
+    if market == "totals":
+        return (len(prices) == 2 and names == {"Over", "Under"} and
+                len({point for name, point in prices}) == 1 and
+                all(point is not None for name, point in prices))
+    if market == "spreads":
+        return (all(teams) and len(teams) == 2 and len(prices) == 2 and names == teams and
+                all(point is not None for name, point in prices) and
+                sum(point for name, point in prices) == 0)
+    return True
 
 
 def shop_market(game, market_key, books_filter):
@@ -168,43 +217,39 @@ def shop_market(game, market_key, books_filter):
     the ordered outcome keys, per-book price rows, best/worst per outcome,
     and hold numbers.
     """
-    per_book = OrderedDict()   # book_title -> {outcome_key: price}
-    signatures = []
-    first_order = {}           # signature -> ordered outcome keys
-
+    # Count distinct books per line. Repeated conflicting prices from the
+    # same book cannot supply an unambiguous comparison for that line.
+    quotes = {}
+    seen_books = []
+    conflicts = set()
     for bm in game.get("bookmakers", []):
-        book = bm.get("key", "?")
-        if books_filter and book not in books_filter:
+        book = bm.get("key")
+        if not book or (books_filter and book not in books_filter):
             continue
-        for m in bm.get("markets", []):
-            if m.get("key") != market_key:
+        for market in bm.get("markets", []):
+            if market.get("key") != market_key:
                 continue
-            prices = OrderedDict()
-            for o in m.get("outcomes", []):
-                try:
-                    american_to_decimal(o["price"])
-                except (ValueError, KeyError, TypeError):
-                    continue
-                prices[outcome_key(o)] = float(o["price"])
-            if not prices:
+            prices = market_prices(market)
+            if not comparable_outcomes(game, market_key, prices):
                 continue
-            sig = frozenset(prices.keys())
-            signatures.append(sig)
-            first_order.setdefault(sig, list(prices.keys()))
-            per_book[book] = prices
+            signature = frozenset(prices)
+            entries = quotes.setdefault(signature, {})
+            identity = (book, signature)
+            if identity in conflicts:
+                continue
+            if book in entries and entries[book] != prices:
+                conflicts.add(identity)
+                del entries[book]
+                continue
+            entries[book] = prices
+            if book not in seen_books:
+                seen_books.append(book)
 
-    if len(per_book) < 2:
-        return None
-
-    # Books can hang different lines (e.g. -3 vs -3.5). Compare only the
-    # books quoting the most common line for this market.
-    modal_sig, _ = Counter(signatures).most_common(1)[0]
-    outcomes = first_order[modal_sig]
-    rows = OrderedDict((b, p) for b, p in per_book.items()
-                       if frozenset(p.keys()) == modal_sig)
-    skipped = [b for b in per_book if b not in rows]
+    rows = max(quotes.values(), key=len, default={})
     if len(rows) < 2:
         return None
+    outcomes = list(next(iter(rows.values())))
+    skipped = [book for book in seen_books if book not in rows]
 
     best = {}
     worst = {}
@@ -291,7 +336,7 @@ def render_market(market_key, shop, decimal, use_color, out):
             bb, fmt_price(bp[ok], decimal),
             wb, fmt_price(wp[ok], decimal)))
 
-    saved_avg = (shop["avg_hold"] - shop["shopped_hold"]) * 100
+    saved_avg = savings_cents(shop)
     saved_worst = (shop["worst_hold"] - shop["shopped_hold"]) * 100
     out.append("    shopping saves %.1f cents of hold per dollar vs the average book"
                " (%.1f vs the worst)" % (saved_avg, saved_worst))
@@ -300,7 +345,35 @@ def render_market(market_key, shop, decimal, use_color, out):
     return saved_avg
 
 
-def render_game(game, market_keys, books_filter, decimal, use_color, out):
+def market_json(shop, decimal):
+    def price(value):
+        return american_to_decimal(value) if decimal else value
+
+    def extreme(mapping, key):
+        book, prices = mapping[key]
+        return {"book": book, "price": price(prices[key])}
+
+    outcomes = shop["outcomes"]
+    # Keep the structured name and line to identify the compared outcome.
+    return {
+        "outcomes": [
+            {"name": k[0], "point": k[1], "label": outcome_header(k),
+             "prices": {book: price(row[k]) for book, row in shop["rows"].items()},
+             "best": extreme(shop["best"], k), "worst": extreme(shop["worst"], k),
+             "cents_gap": cents_scale(shop["best"][k][1][k]) - cents_scale(shop["worst"][k][1][k])}
+            for k in outcomes
+        ],
+        "holds": shop["holds"],
+        "shopped_hold": shop["shopped_hold"], "avg_hold": shop["avg_hold"],
+        "worst_hold": shop["worst_hold"], "skipped_books": shop["skipped_books"],
+    }
+
+
+def savings_cents(shop):
+    return (shop["avg_hold"] - shop["shopped_hold"]) * 100
+
+
+def render_game(game, markets, decimal, use_color, out):
     when = str(game.get("commence_time", ""))[:16].replace("T", " ")
     sport = game.get("sport_title") or game.get("sport_key", "")
     title = "%s @ %s" % (game.get("away_team", "?"), game.get("home_team", "?"))
@@ -308,10 +381,7 @@ def render_game(game, market_keys, books_filter, decimal, use_color, out):
         title += "  [%s]" % sport
     savings = []
     body = []
-    for mk in market_keys:
-        shop = shop_market(game, mk, books_filter)
-        if shop is None:
-            continue
+    for mk, shop in markets.items():
         if body:
             body.append("")
         savings.append(render_market(mk, shop, decimal, use_color, body))
@@ -342,7 +412,7 @@ def main(argv=None):
         description="Compare every book's price on the same bet and see the "
                     "cents of hold you save by shopping. Sandbox by default; "
                     "set PARLAY_API_KEY for live odds from parlay-api.com.")
-    ap.add_argument("query", help="a sport (nba, nfl, mlb, nhl, epl, tennis, "
+    ap.add_argument("query", nargs="?", help="a sport (nba, nfl, mlb, nhl, epl, tennis, "
                                   "or any sport_key like basketball_nba) or a "
                                   "team name to search for (e.g. 'Lakers')")
     ap.add_argument("--sport", help="restrict a team search to one sport_key")
@@ -356,7 +426,19 @@ def main(argv=None):
     ap.add_argument("--sandbox", action="store_true",
                     help="force sandbox mode even if a key is set")
     ap.add_argument("--no-color", action="store_true", help="disable ANSI colors")
+    ap.add_argument("--list-aliases", action="store_true", help="list supported shortcuts without making a request")
+    ap.add_argument("--json", action="store_true", help="write one JSON document")
+    ap.add_argument("--sort", choices=["savings"], help="order games by average quoted hold difference")
+    ap.add_argument("--top", type=int, metavar="N", help="display at most N games after sorting")
     args = ap.parse_args(argv)
+    if args.list_aliases:
+        for alias, key in sorted(SPORT_ALIASES.items()):
+            print(alias, key)
+        return 0
+    if not args.query or not args.query.strip():
+        ap.error("a sport or team is required")
+    if args.top is not None and args.top < 1:
+        ap.error("--top must be a positive integer")
 
     api_key = os.environ.get("PARLAY_API_KEY", "").strip()
     live = bool(api_key) and not args.sandbox
@@ -368,7 +450,7 @@ def main(argv=None):
 
     sport_keys, team_filter = resolve_query(args.query)
     if team_filter is not None:
-        sport_keys = [args.sport] if args.sport else list(TEAM_SEARCH_SPORTS)
+        sport_keys = [SPORT_ALIASES.get(args.sport.lower(), args.sport)] if args.sport else list(TEAM_SEARCH_SPORTS)
     market_keys = [m.strip() for m in args.markets.split(",") if m.strip()]
     books_filter = None
     if args.books:
@@ -378,13 +460,12 @@ def main(argv=None):
         mode = "live (key found in PARLAY_API_KEY)"
     else:
         mode = "sandbox: synthetic odds, no key needed. Set PARLAY_API_KEY for live odds."
-    print("parlayapi line shopper | mode: %s" % mode)
-    print("markers: * best price for that outcome, ! worst. "
-          "hold = the book's margin on that market.")
+    if not args.json:
+        print("parlayapi line shopper | mode: %s" % mode)
+        print("markers: * best price for that outcome, ! worst. "
+              "hold = the book's margin on that market.")
 
-    out = []
-    savings = []
-    games_shown = 0
+    ranked = []
     for sk in sport_keys:
         try:
             games = fetch_odds(sk, args.markets, args.regions, live, api_key)
@@ -399,11 +480,36 @@ def main(argv=None):
                                        game.get("away_team", ""))).lower()
                 if team_filter not in haystack:
                     continue
-            got = render_game(game, market_keys, books_filter,
-                              args.decimal, use_color, out)
-            savings.extend(got)
-            if got:
-                games_shown += 1
+            markets = {}
+            for mk in market_keys:
+                shop = shop_market(game, mk, books_filter)
+                if shop is not None:
+                    markets[mk] = shop
+            if markets:
+                average = sum(savings_cents(shop) for shop in markets.values()) / len(markets)
+                ranked.append((average, sk, game, markets))
+
+    if args.sort == "savings":
+        ranked.sort(key=lambda item: item[0], reverse=True)
+    selected = ranked[:args.top]
+    if args.json:
+        result = []
+        for average, sk, game, markets in selected:
+            result.append({
+                "id": game.get("id"), "sport_key": game.get("sport_key") or sk,
+                "home_team": game.get("home_team"), "away_team": game.get("away_team"),
+                "commence_time": game.get("commence_time"), "average_savings_cents": average,
+                "markets": {mk: market_json(shop, args.decimal) for mk, shop in markets.items()},
+            })
+        print(json.dumps({"mode": "live" if live else "sandbox", "query": args.query,
+                          "odds_format": "decimal" if args.decimal else "american",
+                          "games": result}, allow_nan=False))
+        return 0 if result else 1
+
+    out = []
+    savings = []
+    for _average, _sport, game, markets in selected:
+        savings.extend(render_game(game, markets, args.decimal, use_color, out))
 
     if not out:
         target = args.query if team_filter is None else "team '%s'" % args.query
@@ -418,10 +524,10 @@ def main(argv=None):
         print()
         print("Across %d game(s): shopping the best line saves an average of "
               "%.1f cents of hold per dollar staked." %
-              (games_shown, sum(savings) / len(savings)))
+              (len(selected), sum(savings) / len(savings)))
     if not live:
         print("These are synthetic sandbox odds. Run with PARLAY_API_KEY set "
-              "for live lines from 45+ books and sources.")
+              "to check the books and markets returned to your account.")
     return 0
 
 
