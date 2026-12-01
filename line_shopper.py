@@ -207,7 +207,7 @@ def comparable_outcomes(game, market, prices):
         return (all(teams) and len(teams) == 2 and len(prices) == 2 and names == teams and
                 all(point is not None for name, point in prices) and
                 sum(point for name, point in prices) == 0)
-    return True
+    return False
 
 
 def shop_market(game, market_key, books_filter):
@@ -452,6 +452,8 @@ def main(argv=None):
     if team_filter is not None:
         sport_keys = [SPORT_ALIASES.get(args.sport.lower(), args.sport)] if args.sport else list(TEAM_SEARCH_SPORTS)
     market_keys = [m.strip() for m in args.markets.split(",") if m.strip()]
+    if not market_keys or any(market not in MARKET_LABELS for market in market_keys):
+        ap.error("--markets accepts h2h, spreads and totals")
     books_filter = None
     if args.books:
         books_filter = {b.strip().lower() for b in args.books.split(",") if b.strip()}

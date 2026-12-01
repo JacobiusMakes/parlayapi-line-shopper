@@ -99,6 +99,17 @@ class CommandTests(unittest.TestCase):
         wrong = game("wrong", [book("a",-110,-110,sides=("North","Else")),book("b",-120,100,sides=("North","Else"))])
         self.assertIsNone(app.shop_market(wrong,"h2h",None))
 
+    def test_unsupported_markets_stop_before_transport(self):
+        with patch.object(app, "fetch_odds") as fetch, contextlib.redirect_stderr(io.StringIO()):
+            for markets in ("", "h2h,player_points"):
+                with self.subTest(markets=markets), self.assertRaises(SystemExit) as error:
+                    app.main(["nba", "--markets", markets, "--sandbox", "--json"])
+                self.assertEqual(error.exception.code, 2)
+            fetch.assert_not_called()
+        self.assertFalse(app.comparable_outcomes(
+            self.varied, "player_points", {("Over", 18.5): -110, ("Under", 18.5): -110}
+        ))
+
     def test_same_line_uses_distinct_books(self):
         bs = [book("a", -110,-110,(-2,2),"spreads"),book("a",-110,-110,(-2,2),"spreads"),
               book("b",-110,-110,(-3,3),"spreads"),book("c",-115,105,(-3,3),"spreads")]

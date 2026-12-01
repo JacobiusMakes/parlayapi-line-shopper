@@ -173,7 +173,7 @@ A result exits with 0 and invalid arguments exit with 2. Diagnostics go to stder
 
 - Implied probability of an American price: 100 / (p + 100) for positive p, -p / (-p + 100) for negative p.
 - A book's hold on a market = sum of the implied probabilities of its outcomes, minus 1.
-- The best line hold does the same sum using the single best price per outcome across all books. The difference is your savings, expressed in cents per dollar staked (1% of hold = 1 cent per dollar).
+- The best line hold does the same sum using the single best price per outcome across all books. The tool expresses the difference from the mean quoted hold in cents per dollar (one percentage point equals one cent per dollar).
 - Cents between two prices use the standard line-shopping scale where +100 and -100 are both zero: -105 vs -110 is 5 cents, +145 vs +100 is 45 cents.
 - Books sometimes hang different lines (a -3 spread vs -3.5). The tool only compares books quoting the most common line for that market and lists the others as not compared, so you never see apples-to-oranges prices flagged as best.
 
