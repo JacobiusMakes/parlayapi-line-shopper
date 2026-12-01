@@ -22,13 +22,13 @@ executable trade, realized savings or profit.
 ```bash
 git clone https://github.com/JacobiusMakes/parlayapi-line-shopper.git
 cd parlayapi-line-shopper
-uv run line_shopper.py nba
+uv run line_shopper.py nba --sandbox
 ```
 
 No [uv](https://docs.astral.sh/uv/)? Plain Python works too, there are zero dependencies:
 
 ```bash
-python3 line_shopper.py nba
+python3 line_shopper.py nba --sandbox
 ```
 
 The following retained sandbox transcript contains invented prices. It is not current source data or a current endpoint-availability check:
@@ -133,15 +133,47 @@ QUERY                a sport (nba, nfl, mlb, nhl, epl, tennis, ncaaf, mma, wnba,
 --live               force live mode (requires PARLAY_API_KEY)
 --sandbox            force sandbox mode even if a key is set
 --no-color           disable ANSI colors
+--json               emit one machine-readable document
+--sort savings       sort by decreasing average quoted hold difference
+--top N              show at most N comparable games (positive integer)
+--list-aliases       print the shortcut table offline and exit
 ```
 
 A team-name query without --sport searches NBA, NFL, MLB, NHL, EPL, and tennis (one API request per sport in live mode).
+
+## Compare a slate or one team
+
+```sh
+python3 line_shopper.py --list-aliases
+python3 line_shopper.py nba --sandbox --sort savings --top 2
+python3 line_shopper.py "Lakers" --sport nba --sandbox --books draftkings,fanduel --json
+```
+
+The default order follows the API. Sorting uses the mean difference across the comparable markets in each game. Ties preserve input order. The summary covers only displayed games. Both sorting and limiting happen locally after the response arrives. A smaller display limit makes the same API requests.
+
+## JSON output
+
+Pipe a fictional slate into a script with no account setup.
+
+```sh
+python3 line_shopper.py nba --sandbox --json --top 1 | python3 -m json.tool
+```
+
+The top-level fields describe the mode, query, price format and list of games. Each market carries its matched outcomes, prices by book, best and worst quotes, cents gaps, per-book holds and shopped hold. Hold values are fractions. A gap uses the American-price cents scale even when `--decimal` changes the displayed price format. The quoted hold difference measures the supplied prices. It does not measure profit or money actually saved.
+
+A team search with no comparable games produces this entire document and exits with status 1.
+
+```json
+{"mode":"sandbox","query":"Example Missing Team","odds_format":"american","games":[]}
+```
+
+A result exits with 0 and invalid arguments exit with 2. Diagnostics go to stderr. Use `--sport` to limit a team search to one request. The sandbox contains fictional fixtures and may have no examples for a supported catalogue key.
 
 ## How the math works
 
 - Implied probability of an American price: 100 / (p + 100) for positive p, -p / (-p + 100) for negative p.
 - A book's hold on a market = sum of the implied probabilities of its outcomes, minus 1.
-- The best line hold does the same sum using the single best price per outcome across all books. The difference is your savings, expressed in cents per dollar staked (1% of hold = 1 cent per dollar).
+- The best line hold does the same sum using the single best price per outcome across all books. The tool expresses the difference from the mean quoted hold in cents per dollar (one percentage point equals one cent per dollar).
 - Cents between two prices use the standard line-shopping scale where +100 and -100 are both zero: -105 vs -110 is 5 cents, +145 vs +100 is 45 cents.
 - Books sometimes hang different lines (a -3 spread vs -3.5). The tool only compares books quoting the most common line for that market and lists the others as not compared, so you never see apples-to-oranges prices flagged as best.
 
