@@ -1,0 +1,27 @@
+name: CLI package
+on: [pull_request, push]
+permissions:
+  contents: read
+jobs:
+  install:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    strategy:
+      matrix:
+        python: ['3.9', '3.14']
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m unittest -v
+      - run: python -m pip wheel --no-deps . -w dist
+      - run: python -m pip install --no-deps dist/*.whl
+      - name: Run the installed command outside the source tree
+        working-directory: ${{ runner.temp }}
+        run: |
+          parlay-line-shopper --help
+          parlay-line-shopper --example --json --decimal > report.json
+          python -c 'import json; d=json.load(open("report.json")); best={r["name"]:r["best"] for r in d["games"][0]["markets"]["h2h"]["outcomes"]}; assert d["mode"]=="example" and best["Comets"]=={"book":"south","price":2.05} and best["Owls"]["book"]=="north"'

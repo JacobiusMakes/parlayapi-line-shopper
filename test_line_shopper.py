@@ -134,6 +134,49 @@ class CommandTests(unittest.TestCase):
         wrong = game("wrong", [book("a",-110,-110,sides=("North","Else")),book("b",-120,100,sides=("North","Else"))])
         self.assertIsNone(app.shop_market(wrong,"h2h",None))
 
+    def test_unusable_board_is_distinct_from_completed_empty_search(self):
+        for board in (None, {"error": "oops"}, [None], [{"bookmakers": []}],
+                      [dict(self.even, sport_key="icehockey_nhl")],
+                      [game("x", [None])], [game("x", [{"key": "a", "markets": [None]}])]):
+            with self.subTest(board=board):
+                code, out, fetch = self.call(["nba", "--json", "--sandbox"], board)
+                self.assertEqual(code, 3)
+                report = json.loads(out)
+                self.assertEqual(report["failed_sports"], ["basketball_nba"])
+                self.assertEqual(report["games"], [])
+                fetch.assert_called_once()
+        code, out, _ = self.call(["nba", "--json", "--sandbox"], [])
+        self.assertEqual(code, 1)
+        self.assertNotIn("failed_sports", json.loads(out))
+
+    def test_partial_search_preserves_results_and_signals_failure(self):
+        for json_mode in (True, False):
+            with patch.object(app, "TEAM_SEARCH_SPORTS", ["basketball_nba", "icehockey_nhl"]), \
+                    patch.object(app, "fetch_odds", side_effect=[[self.even], app.ApiError("HTTP 429")]) as fetch, \
+                    contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()):
+                code = app.main(["north", "--sandbox"] + (["--json"] if json_mode else []))
+            self.assertEqual(fetch.call_count, 2)
+            self.assertEqual(code, 3)
+            if json_mode:
+                report = json.loads(out.getvalue())
+                self.assertEqual(report["failed_sports"], ["icehockey_nhl"])
+                self.assertEqual([g["id"] for g in report["games"]], ["even"])
+            else:
+                self.assertIn("Incomplete search", out.getvalue())
+                self.assertIn("South @ North", out.getvalue())
+
+    def test_response_read_failures_are_not_reported_as_no_matches(self):
+        for fixture in ({"return_value": io.BytesIO(b"<html>")},
+                        {"return_value": io.BytesIO(b"\xff")},
+                        {"side_effect": TimeoutError()},
+                        {"side_effect": app.http.client.IncompleteRead(b"[]", 10)}):
+            with patch.object(app.urllib.request, "urlopen", **fixture) as transport, \
+                    contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()):
+                code = app.main(["nba", "--sandbox", "--json"])
+                self.assertEqual(code, 3)
+                self.assertEqual(json.loads(out.getvalue())["failed_sports"], ["basketball_nba"])
+                transport.assert_called_once()
+
     def test_unsupported_markets_stop_before_transport(self):
         with patch.object(app, "fetch_odds") as fetch, contextlib.redirect_stderr(io.StringIO()):
             for markets in ("", "h2h,player_points"):
