@@ -6,12 +6,12 @@
 """line_shopper.py: compare every sportsbook's price on the same bet.
 
 Given a team or a sport, prints each book's current price per outcome,
-flags the best and worst price, and shows how many cents of hold you
-save by shopping the best line instead of betting at one book.
+flags the best and worst price, and compares quoted market overrounds.
 
 Zero setup: with no API key it runs against the ParlayAPI sandbox
 (synthetic data, no signup). Set PARLAY_API_KEY for live odds.
 
+    uv run line_shopper.py --example
     uv run line_shopper.py nba
     uv run line_shopper.py "Lakers"
     PARLAY_API_KEY=... uv run line_shopper.py nfl --markets h2h,spreads
@@ -338,8 +338,8 @@ def render_market(market_key, shop, decimal, use_color, out):
 
     saved_avg = savings_cents(shop)
     saved_worst = (shop["worst_hold"] - shop["shopped_hold"]) * 100
-    out.append("    shopping saves %.1f cents of hold per dollar vs the average book"
-               " (%.1f vs the worst)" % (saved_avg, saved_worst))
+    out.append("    best-line overround: %.1f percentage points below the book average"
+               " (%.1f below the highest)" % (saved_avg, saved_worst))
     if shop["skipped_books"]:
         out.append("    (different line, not compared: %s)" % ", ".join(shop["skipped_books"]))
     return saved_avg
@@ -395,6 +395,22 @@ def render_game(game, markets, decimal, use_color, out):
 
 # ---------------------------------------------------------------- main
 
+def example_games(sport_key):
+    """One fictional full-game moneyline board with prices observed together."""
+    if sport_key != "basketball_nba":
+        return []
+    books = []
+    for key, sides in (
+        ("north", [("Comets", -110), ("Owls", -110)]),
+        ("south", [("Owls", -125), ("Comets", 105)]),
+    ):
+        outcomes = [{"name": team, "price": price} for team, price in sides]
+        books.append({"key": key, "markets": [{"key": "h2h", "outcomes": outcomes}]})
+    return [{"id": "rehearsal-1", "sport_key": sport_key,
+             "commence_time": "2026-10-01T23:00:00Z", "home_team": "Comets",
+             "away_team": "Owls", "bookmakers": books}]
+
+
 def resolve_query(query):
     """Return (sport_keys, team_filter)."""
     q = query.strip()
@@ -409,8 +425,8 @@ def resolve_query(query):
 def main(argv=None):
     ap = argparse.ArgumentParser(
         prog="line_shopper.py",
-        description="Compare every book's price on the same bet and see the "
-                    "cents of hold you save by shopping. Sandbox by default; "
+        description="Compare matched prices and quoted overrounds by book. "
+                    "Use --example offline. Sandbox by default; "
                     "set PARLAY_API_KEY for live odds from parlay-api.com.")
     ap.add_argument("query", nargs="?", help="a sport (nba, nfl, mlb, nhl, epl, tennis, "
                                   "or any sport_key like basketball_nba) or a "
@@ -425,6 +441,8 @@ def main(argv=None):
                     help="force live mode (requires PARLAY_API_KEY)")
     ap.add_argument("--sandbox", action="store_true",
                     help="force sandbox mode even if a key is set")
+    ap.add_argument("--example", action="store_true",
+                    help="use the built-in fictional NBA moneyline board offline")
     ap.add_argument("--no-color", action="store_true", help="disable ANSI colors")
     ap.add_argument("--list-aliases", action="store_true", help="list supported shortcuts without making a request")
     ap.add_argument("--json", action="store_true", help="write one JSON document")
@@ -435,12 +453,17 @@ def main(argv=None):
         for alias, key in sorted(SPORT_ALIASES.items()):
             print(alias, key)
         return 0
+    if args.example:
+        if args.live or args.sandbox or args.regions != "us":
+            ap.error("--example uses a fixed local board; omit --live, --sandbox and region changes")
+        if args.query is None:
+            args.query = "nba"
     if not args.query or not args.query.strip():
         ap.error("a sport or team is required")
     if args.top is not None and args.top < 1:
         ap.error("--top must be a positive integer")
 
-    api_key = os.environ.get("PARLAY_API_KEY", "").strip()
+    api_key = "" if args.example else os.environ.get("PARLAY_API_KEY", "").strip()
     live = bool(api_key) and not args.sandbox
     if args.live and not api_key:
         print("error: --live needs PARLAY_API_KEY "
@@ -458,19 +481,24 @@ def main(argv=None):
     if args.books:
         books_filter = {b.strip().lower() for b in args.books.split(",") if b.strip()}
 
-    if live:
+    if args.example:
+        mode = "offline example (fictional NBA moneyline)"
+    elif live:
         mode = "live (key found in PARLAY_API_KEY)"
     else:
         mode = "sandbox: synthetic odds, no key needed. Set PARLAY_API_KEY for live odds."
     if not args.json:
         print("parlayapi line shopper | mode: %s" % mode)
         print("markers: * best price for that outcome, ! worst. "
-              "hold = the book's margin on that market.")
+              "hold = implied probabilities summed across outcomes, minus one.")
 
     ranked = []
     for sk in sport_keys:
         try:
-            games = fetch_odds(sk, args.markets, args.regions, live, api_key)
+            if args.example:
+                games = example_games(sk)
+            else:
+                games = fetch_odds(sk, args.markets, args.regions, live, api_key)
         except ApiError as e:
             print("warning: %s: %s" % (sk, e), file=sys.stderr)
             continue
@@ -503,7 +531,8 @@ def main(argv=None):
                 "commence_time": game.get("commence_time"), "average_savings_cents": average,
                 "markets": {mk: market_json(shop, args.decimal) for mk, shop in markets.items()},
             })
-        print(json.dumps({"mode": "live" if live else "sandbox", "query": args.query,
+        source = "example" if args.example else ("live" if live else "sandbox")
+        print(json.dumps({"mode": source, "query": args.query,
                           "odds_format": "decimal" if args.decimal else "american",
                           "games": result}, allow_nan=False))
         return 0 if result else 1
@@ -515,8 +544,9 @@ def main(argv=None):
 
     if not out:
         target = args.query if team_filter is None else "team '%s'" % args.query
-        print("\nNo comparable odds found for %s right now." % target)
-        if team_filter is not None and not args.sport:
+        scope = "in the local example" if args.example else "in this search"
+        print("\nNo comparable odds found for %s %s." % (target, scope))
+        if team_filter is not None and not args.sport and not args.example:
             print("Searched: %s. Narrow or widen with --sport <sport_key>."
                   % ", ".join(sport_keys))
         return 1
@@ -524,10 +554,11 @@ def main(argv=None):
     print("\n".join(out))
     if savings:
         print()
-        print("Across %d game(s): shopping the best line saves an average of "
-              "%.1f cents of hold per dollar staked." %
-              (len(selected), sum(savings) / len(savings)))
-    if not live:
+        print("Across %d matched market(s) in %d game(s): mean overround gap %.1f percentage points." %
+              (len(savings), len(selected), sum(savings) / len(savings)))
+    if args.example:
+        print("Fictional prices from the built-in example.")
+    elif not live:
         print("These are synthetic sandbox odds. Run with PARLAY_API_KEY set "
               "to check the books and markets returned to your account.")
     return 0
