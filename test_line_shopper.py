@@ -32,6 +32,41 @@ class CommandTests(unittest.TestCase):
         self.even = game("even", [book("a", -110, -110), book("b", -110, -110)])
         self.varied = game("varied", [book("a", -110, -110), book("b", 110, -130)])
 
+    def test_offline_example_with_configured_key(self):
+        with patch.object(app, "fetch_odds") as transport, \
+                patch.dict(app.os.environ, {"PARLAY_API_KEY": "unused-fixture-key"}):
+            for args in (["--example"], ["--example", "--json", "--decimal"]):
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out):
+                    self.assertEqual(app.main(args), 0)
+                if "--json" in args:
+                    report = json.loads(out.getvalue())
+                    self.assertEqual(report["mode"], "example")
+                    game_row, = report["games"]
+                    rows = game_row["markets"]["h2h"]["outcomes"]
+                    best = {row["name"]: row["best"] for row in rows}
+                    self.assertEqual(best["Comets"], {"book": "south", "price": 2.05})
+                    self.assertEqual(best["Owls"]["book"], "north")
+                    self.assertAlmostEqual(best["Owls"]["price"], 1 + 100 / 110)
+                else:
+                    self.assertIn("offline example", out.getvalue())
+                    self.assertIn("3.4 percentage points", out.getvalue())
+                    self.assertNotIn("per dollar staked", out.getvalue())
+            transport.assert_not_called()
+
+    def test_offline_example_filters_without_transport(self):
+        for flags, code in [(["Comets"], 0), (["nfl"], 1), (["--books", "north"], 1)]:
+            with self.subTest(flags=flags):
+                status, out, fetch = self.call(["--example", "--json"] + flags, [])
+                self.assertEqual(status, code)
+                self.assertEqual(bool(json.loads(out)["games"]), code == 0)
+                fetch.assert_not_called()
+        for conflicting in (["--live"], ["--sandbox"], ["--regions", "uk"]):
+            with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()), \
+                    patch.object(app, "fetch_odds") as fetch:
+                app.main(["--example"] + conflicting)
+            fetch.assert_not_called()
+
     def test_default_order_sort_limit_and_ties(self):
         cases = [([], ["even", "varied"]), (["--top", "1"], ["even"]),
                  (["--sort", "savings"], ["varied", "even"]),
@@ -87,8 +122,8 @@ class CommandTests(unittest.TestCase):
 
     def test_only_displayed_games_contribute_to_summary(self):
         _, out, _ = self.call(["nba","--top","1"], [self.even,self.varied])
-        self.assertIn("Across 1 game(s)",out)
-        self.assertIn("average of 0.0 cents",out)
+        self.assertIn("Across 1 matched market(s) in 1 game(s)",out)
+        self.assertIn("mean overround gap 0.0 percentage points",out)
         self.assertEqual(out.count("South @ North"),1)
 
     def test_short_or_invalid_markets_do_not_acquire_a_rank(self):
