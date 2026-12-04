@@ -10,6 +10,22 @@ selects the sandbox request path; with your own key it can select account
 requests. Verify current endpoint access and scope in the documentation before
 a private evaluation.
 
+## Run from your terminal
+
+With [pipx](https://pipx.pypa.io/) installed, run the released Python package in an isolated environment. The first run downloads the wheel. The basketball example then works offline.
+
+```sh
+pipx run --spec https://github.com/JacobiusMakes/parlayapi-line-shopper/releases/download/v1.0.0/parlayapi_line_shopper-1.0.0-py3-none-any.whl parlay-line-shopper --example
+```
+
+With [uv](https://docs.astral.sh/uv/), run the same example and print decimal prices as JSON.
+
+```sh
+uvx --from https://github.com/JacobiusMakes/parlayapi-line-shopper/releases/download/v1.0.0/parlayapi_line_shopper-1.0.0-py3-none-any.whl parlay-line-shopper --example --json --decimal
+```
+
+Both commands use four fictional quotes. In the JSON output, find the Comets and Owls under `games[0].markets.h2h.outcomes`. Each team's `best` field names its bookmaker and decimal price when you select `--decimal`. South offers 2.05 on the Comets. North offers about 1.91 on the Owls.
+
 ## Read a comparison against its scope
 
 Check event identity, period, outcome and signed line before comparing prices.
@@ -120,13 +136,13 @@ python3 line_shopper.py nba --sandbox --json --top 1 | python3 -m json.tool
 
 The top-level fields describe the mode, query, price format and list of games. The local fixture returns `mode: "example"`. The existing JSON field `average_savings_cents` and the sort option `--sort savings` express a quoted overround gap in percentage points. Each market carries its matched outcomes, prices by book, best and worst quotes, cents gaps, per-book holds and shopped hold. Hold values are fractions. A gap uses the American-price cents scale even when `--decimal` changes the displayed price format. The quoted hold difference measures the supplied prices. It does not measure profit or money actually saved.
 
-A team search with no comparable games produces this entire document and exits with status 1.
+A completed team search with no comparable games produces this entire document and exits with status 1.
 
 ```json
 {"mode":"sandbox","query":"Example Missing Team","odds_format":"american","games":[]}
 ```
 
-A result exits with 0 and invalid arguments exit with 2. Diagnostics go to stderr. Use `--sport` to limit a team search to one request. The sandbox contains fictional fixtures and may have no examples for a supported catalogue key.
+A completed search with a result exits with 0. Invalid arguments exit with 2. If a request fails or its board is malformed, the command exits with 3 and the JSON includes a `failed_sports` array. A multi-sport search retains usable games from successful requests. Treat its results as partial whenever `failed_sports` is present. Diagnostics go to stderr. Use `--sport` to limit a team search to one request. The sandbox contains fictional fixtures and may have no examples for a supported catalogue key.
 
 ## How the math works
 

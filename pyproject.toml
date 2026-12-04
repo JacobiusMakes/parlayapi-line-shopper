@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=77.0.3"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "parlayapi-line-shopper"
+version = "1.0.0"
+description = "Compare matched basketball moneylines and other sports odds from the terminal."
+readme = "README.md"
+requires-python = ">=3.9"
+license = "MIT"
+license-files = ["LICENSE"]
+dependencies = []
+keywords = ["sports-data", "moneyline", "odds-comparison"]
+
+[project.scripts]
+parlay-line-shopper = "line_shopper:main"
+
+[project.urls]
+Source = "https://github.com/JacobiusMakes/parlayapi-line-shopper"
+Documentation = "https://github.com/JacobiusMakes/parlayapi-line-shopper#run-a-basketball-comparison-offline"
+Issues = "https://github.com/JacobiusMakes/parlayapi-line-shopper/issues"
+
+[tool.setuptools]
+py-modules = ["line_shopper"]

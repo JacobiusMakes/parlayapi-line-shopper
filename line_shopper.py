@@ -21,6 +21,7 @@ MIT license.
 """
 
 import argparse
+import http.client
 import json
 import math
 import os
@@ -136,7 +137,8 @@ def api_get(path, params, api_key=None):
     except urllib.error.HTTPError as e:
         detail = ""
         try:
-            detail = e.read().decode("utf-8", "replace")[:300]
+            with e:
+                detail = e.read(300).decode("utf-8", "replace")
         except Exception:
             pass
         if e.code == 401:
@@ -145,7 +147,11 @@ def api_get(path, params, api_key=None):
             raise ApiError("%d from the API (credits or rate limit). %s" % (e.code, detail))
         raise ApiError("HTTP %d from %s. %s" % (e.code, url, detail))
     except urllib.error.URLError as e:
-        raise ApiError("could not reach %s (%s)" % (BASE_URL, e.reason))
+        raise ApiError("could not reach %s (%s)" % (BASE_URL, e.reason)) from e
+    except (OSError, http.client.HTTPException) as e:
+        raise ApiError("could not read the complete response") from e
+    except ValueError as e:
+        raise ApiError("response was not valid JSON") from e
 
 
 def fetch_odds(sport_key, markets, regions, live, api_key):
@@ -156,6 +162,27 @@ def fetch_odds(sport_key, markets, regions, live, api_key):
         "oddsFormat": "american",
     }
     return api_get(prefix + sport_key + "/odds", params, api_key if live else None)
+
+
+def validate_board(games, sport_key):
+    """Only a successfully read event array can support an empty-search conclusion."""
+    if not isinstance(games, list):
+        raise ApiError("expected an event array")
+    for game in games:
+        if not isinstance(game, dict) or not isinstance(game.get("bookmakers"), list):
+            raise ApiError("event is missing its bookmaker list")
+        if game.get("sport_key") is not None and game["sport_key"] != sport_key:
+            raise ApiError("event sport does not match the requested sport")
+        for side in ("home_team", "away_team"):
+            if not isinstance(game.get(side), str) or not game[side].strip():
+                raise ApiError("event is missing a team name")
+        for book in game["bookmakers"]:
+            if (not isinstance(book, dict) or not isinstance(book.get("key"), str)
+                    or not isinstance(book.get("markets"), list)):
+                raise ApiError("invalid bookmaker entry")
+            for market in book["markets"]:
+                if not isinstance(market, dict) or not isinstance(market.get("outcomes"), list):
+                    raise ApiError("market is missing its outcome list")
 
 
 # ---------------------------------------------------------------- shopping
@@ -424,7 +451,6 @@ def resolve_query(query):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(
-        prog="line_shopper.py",
         description="Compare matched prices and quoted overrounds by book. "
                     "Use --example offline. Sandbox by default; "
                     "set PARLAY_API_KEY for live odds from parlay-api.com.")
@@ -493,16 +519,17 @@ def main(argv=None):
               "hold = implied probabilities summed across outcomes, minus one.")
 
     ranked = []
+    failed_sports = []
     for sk in sport_keys:
         try:
             if args.example:
                 games = example_games(sk)
             else:
                 games = fetch_odds(sk, args.markets, args.regions, live, api_key)
+            validate_board(games, sk)
         except ApiError as e:
+            failed_sports.append(sk)
             print("warning: %s: %s" % (sk, e), file=sys.stderr)
-            continue
-        if not isinstance(games, list):
             continue
         for game in games:
             if team_filter is not None:
@@ -532,9 +559,13 @@ def main(argv=None):
                 "markets": {mk: market_json(shop, args.decimal) for mk, shop in markets.items()},
             })
         source = "example" if args.example else ("live" if live else "sandbox")
-        print(json.dumps({"mode": source, "query": args.query,
-                          "odds_format": "decimal" if args.decimal else "american",
-                          "games": result}, allow_nan=False))
+        report = {"mode": source, "query": args.query,
+                  "odds_format": "decimal" if args.decimal else "american", "games": result}
+        if failed_sports:
+            report["failed_sports"] = failed_sports
+        print(json.dumps(report, allow_nan=False))
+        if failed_sports:
+            return 3
         return 0 if result else 1
 
     out = []
@@ -542,6 +573,10 @@ def main(argv=None):
     for _average, _sport, game, markets in selected:
         savings.extend(render_game(game, markets, args.decimal, use_color, out))
 
+    if failed_sports:
+        print("Incomplete search. Unavailable sports: %s." % ", ".join(failed_sports))
+        if not out:
+            return 3
     if not out:
         target = args.query if team_filter is None else "team '%s'" % args.query
         scope = "in the local example" if args.example else "in this search"
@@ -561,7 +596,7 @@ def main(argv=None):
     elif not live:
         print("These are synthetic sandbox odds. Run with PARLAY_API_KEY set "
               "to check the books and markets returned to your account.")
-    return 0
+    return 3 if failed_sports else 0
 
 
 if __name__ == "__main__":
