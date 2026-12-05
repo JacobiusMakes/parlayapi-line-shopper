@@ -12,6 +12,26 @@ a private evaluation.
 
 ## Run from your terminal
 
+### Install with Homebrew on macOS
+
+Add this project's formula source, install the released command, then run the built-in basketball example offline. The example works even if an API key is already configured.
+
+```sh
+brew tap jacobiusmakes/line-shopper https://github.com/JacobiusMakes/parlayapi-line-shopper.git
+brew install jacobiusmakes/line-shopper/parlay-line-shopper
+parlay-line-shopper --example
+```
+
+Look for the Comets at +105 in South's row. The package also includes a fictional soccer match. Run the following command to see what happens when only one bookmaker quotes all three sides.
+
+```sh
+parlay-line-shopper --input "$(brew --prefix parlay-line-shopper)/share/parlay-line-shopper/harbour-athletic.json"
+```
+
+The soccer example reports that two complete books are needed and exits with status 1. [Change the draw and rerun the comparison](https://jacobiusmakes.github.io/parlayapi-collections/soccer-draw/#compare-in-python).
+
+### Run with pipx or uv
+
 With [pipx](https://pipx.pypa.io/) installed, run the released Python package in an isolated environment. The first run downloads the wheel. The basketball example then works offline.
 
 ```sh
