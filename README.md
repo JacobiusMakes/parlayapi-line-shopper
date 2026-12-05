@@ -15,16 +15,28 @@ a private evaluation.
 With [pipx](https://pipx.pypa.io/) installed, run the released Python package in an isolated environment. The first run downloads the wheel. The basketball example then works offline.
 
 ```sh
-pipx run --spec https://github.com/JacobiusMakes/parlayapi-line-shopper/releases/download/v1.0.0/parlayapi_line_shopper-1.0.0-py3-none-any.whl parlay-line-shopper --example
+pipx run --spec https://github.com/JacobiusMakes/parlayapi-line-shopper/releases/download/v1.1.0/parlayapi_line_shopper-1.1.0-py3-none-any.whl parlay-line-shopper --example
 ```
 
 With [uv](https://docs.astral.sh/uv/), run the same example and print decimal prices as JSON.
 
 ```sh
-uvx --from https://github.com/JacobiusMakes/parlayapi-line-shopper/releases/download/v1.0.0/parlayapi_line_shopper-1.0.0-py3-none-any.whl parlay-line-shopper --example --json --decimal
+uvx --from https://github.com/JacobiusMakes/parlayapi-line-shopper/releases/download/v1.1.0/parlayapi_line_shopper-1.1.0-py3-none-any.whl parlay-line-shopper --example --json --decimal
 ```
 
 Both commands use four fictional quotes. In the JSON output, find the Comets and Owls under `games[0].markets.h2h.outcomes`. Each team's `best` field names its bookmaker and decimal price when you select `--decimal`. South offers 2.05 on the Comets. North offers about 1.91 on the Owls.
+
+## Check a saved soccer match
+
+[Download the fictional match JSON](https://raw.githubusercontent.com/JacobiusMakes/parlayapi-line-shopper/v1.1.0/examples/harbour-athletic.json). Harbour FC and Athletic Vale each have a price at both books. North quotes the draw at +240. South leaves it out. To read the file with Python 3.9 or later, save the [released script](https://github.com/JacobiusMakes/parlayapi-line-shopper/releases/download/v1.1.0/line_shopper.py) alongside it and run the first command.
+
+```sh
+python3 line_shopper.py --input harbour-athletic.json
+```
+
+The command explains that two books must each price home, draw and away before it can compare this soccer moneyline. It exits with status 1. To see a complete comparison, open the JSON in a text editor. Add `{"name": "Draw", "price": 250}` as a third outcome in South’s market, keeping the comma between outcomes. Save the file and run the command again. The table now shows both draw prices. The implied totals for North and South are 105.15% and 104.76%, respectively.
+
+Use `--json` for the machine-readable result and `--decimal` for decimal display. Each saved file holds one event with its sport key, two team names, bookmaker keys and markets in American odds. The command reads the file locally even if an account key is configured. The soccer check covers a three-way `h2h` market, including feeds that label the draw `Tie`. Check the settlement terms before comparing quotes. You can also [change the draw quote in your browser](https://jacobiusmakes.github.io/parlayapi-collections/soccer-draw/).
 
 ## Read a comparison against its scope
 
@@ -111,6 +123,7 @@ QUERY                a sport (nba, nfl, mlb, nhl, epl, tennis, ncaaf, mma, wnba,
 --sort savings       sort by decreasing average quoted hold difference
 --top N              show at most N comparable games (positive integer)
 --example            compare two fictional NBA moneylines locally
+--input MATCH.json   compare one saved event locally
 --list-aliases       print the shortcut table offline and exit
 ```
 
