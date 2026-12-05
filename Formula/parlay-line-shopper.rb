@@ -1,4 +1,6 @@
 class ParlayLineShopper < Formula
+  include Language::Python::Shebang
+
   desc "Compare complete sportsbook moneylines in a saved match or API response"
   homepage "https://github.com/JacobiusMakes/parlayapi-line-shopper"
   url "https://github.com/JacobiusMakes/parlayapi-line-shopper/releases/download/v1.1.0/parlayapi_line_shopper-1.1.0.tar.gz"

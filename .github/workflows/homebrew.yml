@@ -1,5 +1,6 @@
 name: Homebrew install
 on:
+  workflow_dispatch:
   pull_request:
     paths: ['Formula/**', '.github/workflows/homebrew.yml']
   push:
@@ -21,7 +22,12 @@ jobs:
           persist-credentials: false
       - name: Install and test the checked-out formula
         run: |
-          brew tap jacobiusmakes/line-shopper "file://$GITHUB_WORKSPACE"
+          origin="file://$GITHUB_WORKSPACE"
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            origin=https://github.com/JacobiusMakes/parlayapi-line-shopper.git
+          fi
+          brew tap jacobiusmakes/line-shopper "$origin"
+          test "$(git -C "$(brew --repository jacobiusmakes/line-shopper)" rev-parse HEAD)" = "$(git rev-parse HEAD)"
           brew install jacobiusmakes/line-shopper/parlay-line-shopper
           brew test jacobiusmakes/line-shopper/parlay-line-shopper
           parlay-line-shopper --example
