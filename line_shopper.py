@@ -30,6 +30,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections import OrderedDict
+from datetime import datetime, timezone
 
 BASE_URL = "https://parlay-api.com"
 
@@ -194,12 +195,14 @@ def outcome_header(key):
     return "%s %+g" % (name, point) if name not in ("Over", "Under") else "%s %g" % (name, point)
 
 
-def market_prices(market):
+def market_prices(market, soccer_moneyline=False):
     """An incomplete or ambiguous set of prices cannot determine a market hold."""
     prices = {}
     for outcome in market.get("outcomes", []):
         try:
             name = outcome["name"]
+            if soccer_moneyline and name == "Tie":
+                name = "Draw"
             point = outcome.get("point")
             if not isinstance(name, str) or not name.strip():
                 return {}
@@ -223,6 +226,9 @@ def comparable_outcomes(game, market, prices):
     names = {name for name, point in prices}
     teams = {game.get("home_team"), game.get("away_team")}
     if market == "h2h":
+        if (game.get("sport_key") or "").startswith("soccer_"):
+            return (len(teams) == 2 and all(teams) and teams.isdisjoint({"Draw", "Tie"})
+                    and set(prices) == {(name, None) for name in teams | {"Draw"}})
         return (all(teams) and len(teams) == 2 and teams <= names and
                 names - teams <= {"Draw", "Tie"} and len(prices) <= 3 and
                 all(point is None for name, point in prices))
@@ -249,14 +255,17 @@ def shop_market(game, market_key, books_filter):
     quotes = {}
     seen_books = []
     conflicts = set()
+    book_labels = {}
+    soccer_moneyline = market_key == "h2h" and (game.get("sport_key") or "").startswith("soccer_")
     for bm in game.get("bookmakers", []):
         book = bm.get("key")
-        if not book or (books_filter and book not in books_filter):
+        if not book or (books_filter and book.lower() not in books_filter):
             continue
+        book = book_labels.setdefault(book.lower(), book)
         for market in bm.get("markets", []):
             if market.get("key") != market_key:
                 continue
-            prices = market_prices(market)
+            prices = market_prices(market, soccer_moneyline)
             if not comparable_outcomes(game, market_key, prices):
                 continue
             signature = frozenset(prices)
@@ -401,7 +410,13 @@ def savings_cents(shop):
 
 
 def render_game(game, markets, decimal, use_color, out):
-    when = str(game.get("commence_time", ""))[:16].replace("T", " ")
+    when = "start time unavailable"
+    try:
+        start = datetime.fromisoformat(str(game.get("commence_time", "")).replace("Z", "+00:00"))
+        if start.tzinfo is not None:
+            when = start.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    except (ValueError, OverflowError):
+        pass
     sport = game.get("sport_title") or game.get("sport_key", "")
     title = "%s @ %s" % (game.get("away_team", "?"), game.get("home_team", "?"))
     if sport:
@@ -415,7 +430,7 @@ def render_game(game, markets, decimal, use_color, out):
     if not body:
         return savings
     out.append("")
-    out.append(paint("%s  (%s UTC)" % (title, when), BOLD, use_color))
+    out.append(paint("%s  (%s)" % (title, when), BOLD, use_color))
     out.extend(body)
     return savings
 
@@ -469,6 +484,8 @@ def main(argv=None):
                     help="force sandbox mode even if a key is set")
     ap.add_argument("--example", action="store_true",
                     help="use the built-in fictional NBA moneyline board offline")
+    ap.add_argument("--input", metavar="MATCH.json",
+                    help="read one saved event with a sport_key and American prices offline")
     ap.add_argument("--no-color", action="store_true", help="disable ANSI colors")
     ap.add_argument("--list-aliases", action="store_true", help="list supported shortcuts without making a request")
     ap.add_argument("--json", action="store_true", help="write one JSON document")
@@ -484,12 +501,31 @@ def main(argv=None):
             ap.error("--example uses a fixed local board; omit --live, --sandbox and region changes")
         if args.query is None:
             args.query = "nba"
+    saved_event = None
+    if args.input is not None:
+        if (args.query is not None or args.sport or args.live or args.sandbox or args.example
+                or args.regions != "us"):
+            ap.error("--input reads one file locally. Omit sport queries and API mode options.")
+        try:
+            with open(args.input, encoding="utf-8") as stream:
+                saved_event = json.load(stream)
+            if not isinstance(saved_event, dict) or not isinstance(saved_event.get("sport_key"), str):
+                raise ValueError("expected one event object with a sport_key")
+            args.query = saved_event["sport_key"]
+            if not args.query.strip():
+                raise ValueError("expected a non-empty sport_key")
+            validate_board([saved_event], args.query)
+        except (OSError, ValueError, ApiError) as error:
+            print("Could not read match file: %s" % error, file=sys.stderr)
+            if args.json:
+                print(json.dumps({"mode": "file", "games": [], "error": "invalid match file"}))
+            return 3
     if not args.query or not args.query.strip():
         ap.error("a sport or team is required")
     if args.top is not None and args.top < 1:
         ap.error("--top must be a positive integer")
 
-    api_key = "" if args.example else os.environ.get("PARLAY_API_KEY", "").strip()
+    api_key = "" if args.example or saved_event is not None else os.environ.get("PARLAY_API_KEY", "").strip()
     live = bool(api_key) and not args.sandbox
     if args.live and not api_key:
         print("error: --live needs PARLAY_API_KEY "
@@ -498,7 +534,9 @@ def main(argv=None):
     use_color = sys.stdout.isatty() and not args.no_color
 
     sport_keys, team_filter = resolve_query(args.query)
-    if team_filter is not None:
+    if saved_event is not None:
+        sport_keys, team_filter = [args.query], None
+    elif team_filter is not None:
         sport_keys = [SPORT_ALIASES.get(args.sport.lower(), args.sport)] if args.sport else list(TEAM_SEARCH_SPORTS)
     market_keys = [m.strip() for m in args.markets.split(",") if m.strip()]
     if not market_keys or any(market not in MARKET_LABELS for market in market_keys):
@@ -507,7 +545,9 @@ def main(argv=None):
     if args.books:
         books_filter = {b.strip().lower() for b in args.books.split(",") if b.strip()}
 
-    if args.example:
+    if saved_event is not None:
+        mode = "offline saved event"
+    elif args.example:
         mode = "offline example (fictional NBA moneyline)"
     elif live:
         mode = "live (key found in PARLAY_API_KEY)"
@@ -522,7 +562,9 @@ def main(argv=None):
     failed_sports = []
     for sk in sport_keys:
         try:
-            if args.example:
+            if saved_event is not None:
+                games = [saved_event]
+            elif args.example:
                 games = example_games(sk)
             else:
                 games = fetch_odds(sk, args.markets, args.regions, live, api_key)
@@ -532,6 +574,8 @@ def main(argv=None):
             print("warning: %s: %s" % (sk, e), file=sys.stderr)
             continue
         for game in games:
+            if game.get("sport_key") is None:
+                game = dict(game, sport_key=sk)
             if team_filter is not None:
                 haystack = ("%s %s" % (game.get("home_team", ""),
                                        game.get("away_team", ""))).lower()
@@ -559,6 +603,8 @@ def main(argv=None):
                 "markets": {mk: market_json(shop, args.decimal) for mk, shop in markets.items()},
             })
         source = "example" if args.example else ("live" if live else "sandbox")
+        if saved_event is not None:
+            source = "file"
         report = {"mode": source, "query": args.query,
                   "odds_format": "decimal" if args.decimal else "american", "games": result}
         if failed_sports:
@@ -581,6 +627,8 @@ def main(argv=None):
         target = args.query if team_filter is None else "team '%s'" % args.query
         scope = "in the local example" if args.example else "in this search"
         print("\nNo comparable odds found for %s %s." % (target, scope))
+        if len(sport_keys) == 1 and sport_keys[0].startswith("soccer_") and "h2h" in market_keys:
+            print("Soccer h2h needs two distinct books each pricing home, draw and away.")
         if team_filter is not None and not args.sport and not args.example:
             print("Searched: %s. Narrow or widen with --sport <sport_key>."
                   % ", ".join(sport_keys))
@@ -593,7 +641,7 @@ def main(argv=None):
               (len(savings), len(selected), sum(savings) / len(savings)))
     if args.example:
         print("Fictional prices from the built-in example.")
-    elif not live:
+    elif saved_event is None and not live:
         print("These are synthetic sandbox odds. Run with PARLAY_API_KEY set "
               "to check the books and markets returned to your account.")
     return 3 if failed_sports else 0

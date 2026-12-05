@@ -1,0 +1,48 @@
+{
+  "id": "fictional-harbour-athletic",
+  "sport_key": "soccer_demo",
+  "home_team": "Harbour FC",
+  "away_team": "Athletic Vale",
+  "bookmakers": [
+    {
+      "key": "North",
+      "markets": [
+        {
+          "key": "h2h",
+          "outcomes": [
+            {
+              "name": "Athletic Vale",
+              "price": 210
+            },
+            {
+              "name": "Draw",
+              "price": 240
+            },
+            {
+              "name": "Harbour FC",
+              "price": 130
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "South",
+      "markets": [
+        {
+          "key": "h2h",
+          "outcomes": [
+            {
+              "name": "Harbour FC",
+              "price": 125
+            },
+            {
+              "name": "Athletic Vale",
+              "price": 215
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
