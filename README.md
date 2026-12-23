@@ -1,5 +1,13 @@
 # parlayapi-line-shopper
 
+**ParlayAPI account:** Free 1,000 credits a month, no card. Starter is $5 a month for 20,000 credits ([all plans](https://parlay-api.com/pricing)).
+
+**First command**, from a clone, no key needed (fictional prices):
+
+```sh
+python3 line_shopper.py --example
+```
+
 A Python command-line example for comparing prices in the sportsbook records
 returned to your request. It marks relative best and worst prices and displays
 hold arithmetic for those inputs. It does not establish that every book or
