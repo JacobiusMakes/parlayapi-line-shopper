@@ -2,9 +2,11 @@
 
 **ParlayAPI account:** Free 1,000 credits a month, no card. Starter is $5 a month for 20,000 credits ([all plans](https://parlay-api.com/pricing)).
 
-**First command**, from a clone, no key needed (fictional prices):
+**First command**, no key needed (fictional prices, no API request):
 
 ```sh
+git clone https://github.com/JacobiusMakes/parlayapi-line-shopper.git
+cd parlayapi-line-shopper
 python3 line_shopper.py --example
 ```
 
@@ -75,7 +77,7 @@ executable trade, realized savings or profit.
 
 ## Run a basketball comparison offline
 
-Download [line_shopper.py](https://github.com/JacobiusMakes/parlayapi-line-shopper/releases/download/offline-moneyline-v1/line_shopper.py) into an empty folder and run it with Python 3.9 or later. The example uses four fictional quotes stored in the script.
+Download [line_shopper.py](https://github.com/JacobiusMakes/parlayapi-line-shopper/releases/download/v1.1.0/line_shopper.py) into an empty folder and run it with Python 3.9 or later. The example uses four fictional quotes stored in the script.
 
 ```sh
 python3 line_shopper.py --example
@@ -98,9 +100,9 @@ For a machine-readable report, run `python3 line_shopper.py --example --json --d
 
 ## Request a sandbox board
 
+From the clone above:
+
 ```bash
-git clone https://github.com/JacobiusMakes/parlayapi-line-shopper.git
-cd parlayapi-line-shopper
 python3 line_shopper.py nba --sandbox
 ```
 
@@ -124,9 +126,13 @@ Create your own [account](https://parlay-api.com/signup?utm_source=github&utm_me
 
 ```bash
 export PARLAY_API_KEY=your_key
-uv run line_shopper.py nfl --markets h2h,spreads,totals
-uv run line_shopper.py "Lakers"
+python3 line_shopper.py nfl --markets h2h,spreads,totals
+python3 line_shopper.py "Lakers" --sport nba
 ```
+
+One sport is one request, and it costs the number of markets times the number of regions in credits: the first command above uses 3, the second 1. A team name without `--sport` sends one request for each of the six sports it searches.
+
+If a sport has no games posted, for example out of season, the command says so and exits with status 1. If the account is out of credits, it prints the API's message, stops the search and exits with status 3.
 
 Account requests use your own entitlement and allowance. Verify exact returned sport, bookmaker, market and timestamp fields. Current terms, allowances and request-cost rules are in the [documentation](https://parlay-api.com/docs) and [pricing](https://parlay-api.com/pricing).
 
@@ -142,7 +148,7 @@ QUERY                a sport (nba, nfl, mlb, nhl, epl, tennis, ncaaf, mma, wnba,
 --sport SPORT_KEY    restrict a team-name search to one sport
 --markets LIST       comma list: h2h, spreads, totals (default: h2h)
 --regions LIST       regions parameter (default: us)
---books LIST         only compare these bookmaker keys (e.g. draftkings,pinnacle)
+--books LIST         only compare these bookmaker keys (e.g. draftkings,fanduel)
 --decimal            show decimal odds instead of American
 --live               force live mode (requires PARLAY_API_KEY)
 --sandbox            force sandbox mode even if a key is set

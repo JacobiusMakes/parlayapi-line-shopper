@@ -3,7 +3,7 @@
 # requires-python = ">=3.9"
 # dependencies = []
 # ///
-"""line_shopper.py: compare every sportsbook's price on the same bet.
+"""line_shopper.py: compare sportsbooks' prices on the same bet.
 
 Given a team or a sport, prints each book's current price per outcome,
 flags the best and worst price, and compares quoted market overrounds.
@@ -122,6 +122,33 @@ class ApiError(Exception):
     pass
 
 
+class OutOfCredits(ApiError):
+    """No further request can succeed until credits reset or the plan changes."""
+
+
+def error_from_response(status, body, url):
+    """Turn a refused request into one readable sentence."""
+    code, message = "", body.decode("utf-8", "replace").strip()[:300]
+    try:
+        data = json.loads(body)
+        detail = data.get("detail", data)
+        if isinstance(detail, dict):
+            code = detail.get("error") or data.get("error") or ""
+            message = detail.get("message") or detail.get("detail") or code or message
+        else:
+            code = data.get("error") or ""
+            message = str(detail)
+    except (ValueError, AttributeError):
+        pass
+    if status == 402 or code in ("OUT_OF_USAGE_CREDITS", "CREDIT_LIMIT_REACHED"):
+        return OutOfCredits("the request was refused for credits or billing. %s" % message)
+    if status == 401:
+        return ApiError("401 unauthorized: check PARLAY_API_KEY. %s" % message)
+    if status == 429:
+        return ApiError("429 rate limit: wait a minute and run it again. %s" % message)
+    return ApiError("HTTP %d from %s. %s" % (status, url, message))
+
+
 def api_get(path, params, api_key=None):
     url = BASE_URL + path
     if params:
@@ -136,17 +163,13 @@ def api_get(path, params, api_key=None):
         with urllib.request.urlopen(req, timeout=30) as resp:
             return json.load(resp)
     except urllib.error.HTTPError as e:
-        detail = ""
+        body = b""
         try:
             with e:
-                detail = e.read(300).decode("utf-8", "replace")
+                body = e.read(2000)
         except Exception:
             pass
-        if e.code == 401:
-            raise ApiError("401 unauthorized: check PARLAY_API_KEY. %s" % detail)
-        if e.code in (402, 429):
-            raise ApiError("%d from the API (credits or rate limit). %s" % (e.code, detail))
-        raise ApiError("HTTP %d from %s. %s" % (e.code, url, detail))
+        raise error_from_response(e.code, body, url) from e
     except urllib.error.URLError as e:
         raise ApiError("could not reach %s (%s)" % (BASE_URL, e.reason)) from e
     except (OSError, http.client.HTTPException) as e:
@@ -563,7 +586,8 @@ def main(argv=None):
 
     ranked = []
     failed_sports = []
-    for sk in sport_keys:
+    empty_sports = []
+    for position, sk in enumerate(sport_keys):
         try:
             if saved_event is not None:
                 games = [saved_event]
@@ -572,10 +596,16 @@ def main(argv=None):
             else:
                 games = fetch_odds(sk, args.markets, args.regions, live, api_key)
             validate_board(games, sk)
+        except OutOfCredits as e:
+            failed_sports.extend(sport_keys[position:])
+            print("warning: %s: %s" % (sk, e), file=sys.stderr)
+            break
         except ApiError as e:
             failed_sports.append(sk)
             print("warning: %s: %s" % (sk, e), file=sys.stderr)
             continue
+        if not games and saved_event is None and not args.example:
+            empty_sports.append(sk)
         for game in games:
             if game.get("sport_key") is None:
                 game = dict(game, sport_key=sk)
@@ -630,6 +660,9 @@ def main(argv=None):
         target = args.query if team_filter is None else "team '%s'" % args.query
         scope = "in the local example" if args.example else "in this search"
         print("\nNo comparable odds found for %s %s." % (target, scope))
+        if empty_sports:
+            print("The API returned no games for: %s (out of season, or nothing posted yet)."
+                  % ", ".join(empty_sports))
         if len(sport_keys) == 1 and sport_keys[0].startswith("soccer_") and "h2h" in market_keys:
             print("Soccer h2h needs two distinct books each pricing home, draw and away.")
         if team_filter is not None and not args.sport and not args.example:
