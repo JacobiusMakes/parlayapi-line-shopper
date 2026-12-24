@@ -172,7 +172,10 @@ def validate_board(games, sport_key):
     for game in games:
         if not isinstance(game, dict) or not isinstance(game.get("bookmakers"), list):
             raise ApiError("event is missing its bookmaker list")
-        if game.get("sport_key") is not None and game["sport_key"] != sport_key:
+        returned = game.get("sport_key")
+        # the "tennis" board labels each game with its tour (tennis_atp, ...)
+        tour = sport_key == "tennis" and isinstance(returned, str) and returned.startswith("tennis_")
+        if returned is not None and returned != sport_key and not tour:
             raise ApiError("event sport does not match the requested sport")
         for side in ("home_team", "away_team"):
             if not isinstance(game.get(side), str) or not game[side].strip():
