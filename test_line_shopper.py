@@ -134,6 +134,12 @@ class CommandTests(unittest.TestCase):
         wrong = game("wrong", [book("a",-110,-110,sides=("North","Else")),book("b",-120,100,sides=("North","Else"))])
         self.assertIsNone(app.shop_market(wrong,"h2h",None))
 
+    def test_tennis_board_accepts_tour_keys_only_for_tennis(self):
+        board = [dict(game("t1", []), sport_key="tennis_other")]
+        app.validate_board(board, "tennis")
+        with self.assertRaises(app.ApiError):
+            app.validate_board(board, "basketball_nba")
+
     def test_unusable_board_is_distinct_from_completed_empty_search(self):
         for board in (None, {"error": "oops"}, [None], [{"bookmakers": []}],
                       [dict(self.even, sport_key="icehockey_nhl")],
