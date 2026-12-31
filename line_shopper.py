@@ -122,31 +122,51 @@ class ApiError(Exception):
     pass
 
 
-class OutOfCredits(ApiError):
-    """No further request can succeed until credits reset or the plan changes."""
+class StopSearch(ApiError):
+    """Do not spend further requests after an access or rate refusal."""
 
 
-def error_from_response(status, body, url):
-    """Turn a refused request into one readable sentence."""
-    code, message = "", body.decode("utf-8", "replace").strip()[:300]
+def error_from_response(status, body, retry_after=None):
+    """Give the next step without echoing server text or private invoice URLs."""
+    if status == 401:
+        return StopSearch("401 unauthorized. Check that PARLAY_API_KEY is active.")
+    if status == 429:
+        delay = str(retry_after or "").strip()
+        if 0 < len(delay) <= 9 and delay.isascii() and delay.isdigit():
+            unit = "second" if int(delay) == 1 else "seconds"
+            return StopSearch(f"429 rate limit. Wait at least {int(delay)} {unit} before retrying.")
+        return StopSearch("429 rate limit. Pause requests and respect Retry-After before retrying.")
+
     try:
         data = json.loads(body)
-        detail = data.get("detail", data)
-        if isinstance(detail, dict):
-            code = detail.get("error") or data.get("error") or ""
-            message = detail.get("message") or detail.get("detail") or code or message
-        else:
-            code = data.get("error") or ""
-            message = str(detail)
-    except (ValueError, AttributeError):
-        pass
-    if status == 402 or code in ("OUT_OF_USAGE_CREDITS", "CREDIT_LIMIT_REACHED"):
-        return OutOfCredits("the request was refused for credits or billing. %s" % message)
-    if status == 401:
-        return ApiError("401 unauthorized: check PARLAY_API_KEY. %s" % message)
-    if status == 429:
-        return ApiError("429 rate limit: wait a minute and run it again. %s" % message)
-    return ApiError("HTTP %d from %s. %s" % (status, url, message))
+    except (ValueError, RecursionError):
+        data = {}
+    if not isinstance(data, dict):
+        data = {}
+    detail = data.get("detail")
+    fields = detail if isinstance(detail, dict) else data
+    code = fields.get("error") or data.get("error")
+    if (status == 402 or fields.get("payment_failed") or data.get("payment_failed")
+            or fields.get("invoice_url") or data.get("invoice_url")
+            or (isinstance(code, str) and code.startswith("BILLING_PAST_DUE"))):
+        return StopSearch(f"HTTP {status}. Check billing privately at {BASE_URL}/dashboard/billing")
+    if status == 403:
+        if code in ("OUT_OF_USAGE_CREDITS", "CREDIT_LIMIT_REACHED", "INSUFFICIENT_CREDITS"):
+            message = f"403. Insufficient credits for this request. Check usage at {BASE_URL}/dashboard."
+            reset = fields.get("credits_reset_at")
+            if isinstance(reset, str):
+                try:
+                    stamp = datetime.fromisoformat(reset.replace("Z", "+00:00"))
+                    if stamp.tzinfo is not None:
+                        message += f" Reset at {stamp.astimezone(timezone.utc):%Y-%m-%d %H:%M UTC}."
+                except (ValueError, OverflowError):
+                    pass
+            return StopSearch(
+                message + " Wait for reset, narrow the request, or compare plans at "
+                + BASE_URL + "/pricing?utm_source=line_shopper&utm_medium=cli&utm_campaign=cli_credit_review"
+            )
+        return StopSearch("403 access refused. Check your account and the requested market.")
+    return ApiError(f"HTTP {status} from the odds API.")
 
 
 def api_get(path, params, api_key=None):
@@ -154,7 +174,7 @@ def api_get(path, params, api_key=None):
     if params:
         url += "?" + urllib.parse.urlencode(params)
     req = urllib.request.Request(url, headers={
-        "User-Agent": "parlayapi-line-shopper/1.0",
+        "User-Agent": "parlayapi-line-shopper/1.1.1",
         "Accept": "application/json",
     })
     if api_key:
@@ -169,9 +189,9 @@ def api_get(path, params, api_key=None):
                 body = e.read(2000)
         except Exception:
             pass
-        raise error_from_response(e.code, body, url) from e
+        raise error_from_response(e.code, body, (e.headers or {}).get("Retry-After")) from e
     except urllib.error.URLError as e:
-        raise ApiError("could not reach %s (%s)" % (BASE_URL, e.reason)) from e
+        raise ApiError("could not reach %s" % BASE_URL) from e
     except (OSError, http.client.HTTPException) as e:
         raise ApiError("could not read the complete response") from e
     except ValueError as e:
@@ -596,7 +616,7 @@ def main(argv=None):
             else:
                 games = fetch_odds(sk, args.markets, args.regions, live, api_key)
             validate_board(games, sk)
-        except OutOfCredits as e:
+        except StopSearch as e:
             failed_sports.extend(sport_keys[position:])
             print("warning: %s: %s" % (sk, e), file=sys.stderr)
             break
