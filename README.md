@@ -32,6 +32,8 @@ brew install jacobiusmakes/line-shopper/parlay-line-shopper
 parlay-line-shopper --example
 ```
 
+If you installed the command earlier, run `brew update` and then `brew upgrade jacobiusmakes/line-shopper/parlay-line-shopper` to pick up the latest release.
+
 Look for the Comets at +105 in South's row. The package also includes a fictional soccer match. Run the following command to see what happens when only one bookmaker quotes all three sides.
 
 ```sh
@@ -45,20 +47,20 @@ The soccer example reports that two complete books are needed and exits with sta
 With [pipx](https://pipx.pypa.io/) installed, run the released Python package in an isolated environment. The first run downloads the wheel. The basketball example then works offline.
 
 ```sh
-pipx run --spec https://github.com/JacobiusMakes/parlayapi-line-shopper/releases/download/v1.1.0/parlayapi_line_shopper-1.1.0-py3-none-any.whl parlay-line-shopper --example
+pipx run --spec https://github.com/JacobiusMakes/parlayapi-line-shopper/releases/download/v1.1.1/parlayapi_line_shopper-1.1.1-py3-none-any.whl parlay-line-shopper --example
 ```
 
 With [uv](https://docs.astral.sh/uv/), run the same example and print decimal prices as JSON.
 
 ```sh
-uvx --from https://github.com/JacobiusMakes/parlayapi-line-shopper/releases/download/v1.1.0/parlayapi_line_shopper-1.1.0-py3-none-any.whl parlay-line-shopper --example --json --decimal
+uvx --from https://github.com/JacobiusMakes/parlayapi-line-shopper/releases/download/v1.1.1/parlayapi_line_shopper-1.1.1-py3-none-any.whl parlay-line-shopper --example --json --decimal
 ```
 
 Both commands use four fictional quotes. In the JSON output, find the Comets and Owls under `games[0].markets.h2h.outcomes`. Each team's `best` field names its bookmaker and decimal price when you select `--decimal`. South offers 2.05 on the Comets. North offers about 1.91 on the Owls.
 
 ## Check a saved soccer match
 
-[Download the fictional match JSON](https://raw.githubusercontent.com/JacobiusMakes/parlayapi-line-shopper/v1.1.0/examples/harbour-athletic.json). Harbour FC and Athletic Vale each have a price at both books. North quotes the draw at +240. South leaves it out. To read the file with Python 3.9 or later, save the [released script](https://github.com/JacobiusMakes/parlayapi-line-shopper/releases/download/v1.1.0/line_shopper.py) alongside it and run the first command.
+[Download the fictional match JSON](https://raw.githubusercontent.com/JacobiusMakes/parlayapi-line-shopper/v1.1.1/examples/harbour-athletic.json). Harbour FC and Athletic Vale each have a price at both books. North quotes the draw at +240. South leaves it out. To read the file with Python 3.9 or later, save the [released script](https://github.com/JacobiusMakes/parlayapi-line-shopper/releases/download/v1.1.1/line_shopper.py) alongside it and run the first command.
 
 ```sh
 python3 line_shopper.py --input harbour-athletic.json
@@ -77,7 +79,7 @@ executable trade, realized savings or profit.
 
 ## Run a basketball comparison offline
 
-Download [line_shopper.py](https://github.com/JacobiusMakes/parlayapi-line-shopper/releases/download/v1.1.0/line_shopper.py) into an empty folder and run it with Python 3.9 or later. The example uses four fictional quotes stored in the script.
+Download [line_shopper.py](https://github.com/JacobiusMakes/parlayapi-line-shopper/releases/download/v1.1.1/line_shopper.py) into an empty folder and run it with Python 3.9 or later. The example uses four fictional quotes stored in the script.
 
 ```sh
 python3 line_shopper.py --example

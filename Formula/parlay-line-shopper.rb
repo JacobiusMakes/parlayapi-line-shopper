@@ -3,14 +3,14 @@ class ParlayLineShopper < Formula
 
   desc "Compare complete sportsbook moneylines in a saved match or API response"
   homepage "https://github.com/JacobiusMakes/parlayapi-line-shopper"
-  url "https://github.com/JacobiusMakes/parlayapi-line-shopper/releases/download/v1.1.0/parlayapi_line_shopper-1.1.0.tar.gz"
-  sha256 "a50d33c27020df6f8c912b8d3d67dd1f931335d692df3ad1d7ac5cfe2f49dc57"
+  url "https://github.com/JacobiusMakes/parlayapi-line-shopper/releases/download/v1.1.1/parlayapi_line_shopper-1.1.1.tar.gz"
+  sha256 "553373f68bc1351a03ce8e4b5a6932a42f64c9d9578b9686e21659d7ab93a28c"
   license "MIT"
 
   depends_on "python@3.14"
 
   resource "soccer-example" do
-    url "https://github.com/JacobiusMakes/parlayapi-line-shopper/releases/download/v1.1.0/harbour-athletic.json"
+    url "https://github.com/JacobiusMakes/parlayapi-line-shopper/releases/download/v1.1.1/harbour-athletic.json"
     sha256 "7b7cd0b11cbe7898f718e636f92610615d35642b4510667245c1aa61c14b3f72"
   end
 
