@@ -122,17 +122,22 @@ for Python 3.9 or later. Unpriced work keeps the total credit estimate unknown.
 
 ## Account requests
 
-Create your own [account](https://parlay-api.com/signup?utm_source=github&utm_medium=tool_readme&utm_campaign=line-shopper), keep its key private, and explicitly select the request you want:
+Create your own [account](https://parlay-api.com/signup?utm_source=github&utm_medium=tool_readme&utm_campaign=line-shopper), set `PARLAY_API_KEY` through your private environment, then select a request. With `--live`, a missing key stops the command instead of showing fictional prices.
 
 ```bash
-export PARLAY_API_KEY=your_key
-python3 line_shopper.py nfl --markets h2h,spreads,totals
-python3 line_shopper.py "Lakers" --sport nba
+python3 line_shopper.py nfl --markets h2h,spreads,totals --live
+python3 line_shopper.py "Lakers" --sport nba --live
 ```
 
-One sport is one request, and it costs the number of markets times the number of regions in credits: the first command above uses 3, the second 1. A team name without `--sport` sends one request for each of the six sports it searches.
+For standard game odds in one region, those examples use 3 credits for NFL and 1 for NBA. The same Lakers search without `--sport nba` can query six sports. At one market and one region, 30 unrestricted searches a day for 30 days can use 5,400 credits. Restricting them to NBA uses 900. That fits the Free plan with 100 credits left for other requests. These estimates assume successful billable requests and no retries.
 
-If a sport has no games posted, for example out of season, the command says so and exits with status 1. If the account is out of credits, it prints the API's message, stops the search and exits with status 3.
+For the one-sport schedule, [start on Free](https://parlay-api.com/signup?utm_source=line_shopper&utm_medium=readme&utm_campaign=cli_search_scope&utm_content=nba). If you need the full six-sport schedule, [review Starter at $5 a month for 20,000 credits](https://parlay-api.com/signup?tier=starter&billing_interval=month&utm_source=line_shopper&utm_medium=readme&utm_campaign=cli_search_scope&utm_content=all_sports). Already have an account? [Check your usage](https://parlay-api.com/dashboard) first.
+
+A completed search with no comparable game exits with status 1. An incomplete search exits with status 3. The command stops on HTTP 401, 402, 403 or 429. It never retries automatically.
+
+* For 401, check the key privately. For a billing refusal, review your existing account before considering another plan.
+* For insufficient credits, check usage and the reset time when supplied. An unrecognized 403 can have other causes.
+* For 429, pause requests. The warning includes the wait when the server gives it in seconds.
 
 Account requests use your own entitlement and allowance. Verify exact returned sport, bookmaker, market and timestamp fields. Current terms, allowances and request-cost rules are in the [documentation](https://parlay-api.com/docs) and [pricing](https://parlay-api.com/pricing).
 
@@ -189,7 +194,7 @@ A completed team search with no comparable games produces this entire document a
 {"mode":"sandbox","query":"Example Missing Team","odds_format":"american","games":[]}
 ```
 
-A completed search with a result exits with 0. Invalid arguments exit with 2. If a request fails or its board is malformed, the command exits with 3 and the JSON includes a `failed_sports` array. A multi-sport search retains usable games from successful requests. Treat its results as partial whenever `failed_sports` is present. Diagnostics go to stderr. Use `--sport` to limit a team search to one request. The sandbox contains fictional fixtures and may have no examples for a supported catalogue key.
+A completed search with a result exits with 0. Invalid arguments exit with 2. If a request fails or its board is malformed, the command exits with 3 and the JSON includes a `failed_sports` array covering failed requests and any sports skipped after a refusal. A multi-sport search retains usable games from successful requests. Treat its results as partial whenever `failed_sports` is present. Diagnostics go to stderr. Use `--sport` to limit a team search to one request. The sandbox contains fictional fixtures and may have no examples for a supported catalogue key.
 
 ## How the math works
 
